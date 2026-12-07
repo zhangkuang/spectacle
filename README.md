@@ -4,7 +4,7 @@
 
 ## 下载与使用
 
-Release 版采用 **ad hoc（临时）签名，未经 Apple 公证**。可直接[下载 Spectacle 2.0](https://github.com/zhangkuang/spectacle/releases/download/v2.0/Spectacle-2.0-arm64.zip)，也可在 [Actions 构建记录](https://github.com/zhangkuang/spectacle/actions/workflows/build-arm64.yml) 中下载对应提交的构建产物。
+Release 版采用 **ad hoc（临时）签名，未经 Apple 公证**。可直接[下载 Spectacle 2.0（构建 688）](https://github.com/zhangkuang/spectacle/releases/download/v2.0-build.688/Spectacle-2.0-arm64.zip)，也可在 [Actions 构建记录](https://github.com/zhangkuang/spectacle/actions/workflows/build-arm64.yml) 中下载对应提交的构建产物。
 
 如果旧版 Spectacle 正在运行，先从菜单栏退出。解压 ZIP，将新版 `Spectacle.app` 拖入「应用程序」，再从那里启动。打开「系统设置 → 隐私与安全性 → 辅助功能」，为 Spectacle 授权。macOS 11、12 的入口是「系统偏好设置 → 安全性与隐私 → 隐私 → 辅助功能」。
 
@@ -30,7 +30,7 @@ CI 使用 macOS 15。本机安装了多个 Xcode 时，可用 `DEVELOPER_DIR` �
 
 向 `master` 或 `arm64` 推送提交、发起或更新拉取请求，或在 Actions 页面手动运行工作流，都会触发构建和测试。成功后可以下载该次运行生成的 arm64 ZIP。
 
-发布新版本时，先更新应用的 `CFBundleShortVersionString`，再为对应提交推送同版本标签。例如应用版本 `2.0` 对应 `v2.0`。工作流会核对标签和应用版本，在测试通过后把同一份 ZIP 发布到 GitHub Releases。
+发布新版本时，标签使用 `v` 加上 `CFBundleShortVersionString`，例如 `v2.0`。同一版本再次发布时，递增 `CFBundleVersion`，并在标签末尾加上构建号，例如 `v2.0-build.688`。工作流会核对标签，在测试通过后把同一份 ZIP 发布到 GitHub Releases。
 
 ## Keyboard Shortcuts
 

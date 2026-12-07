@@ -34,8 +34,10 @@ jobs:
         working-directory: build/Release
         run: |
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Spectacle.app/Contents/Info.plist)
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Tag $GITHUB_REF_NAME does not match bundle version v$version" >&2
+          build_number=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Spectacle.app/Contents/Info.plist)
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag &&
+                "$GITHUB_REF_NAME" != "v$version" && "$GITHUB_REF_NAME" != "v$version-build.$build_number" ]]; then
+            echo "Expected tag v$version or v$version-build.$build_number, got $GITHUB_REF_NAME" >&2
             exit 1
           fi
           zip_name="Spectacle-$version-arm64.zip"

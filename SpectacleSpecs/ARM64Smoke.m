@@ -105,6 +105,112 @@ static BOOL RecorderHandlesEscape(SpectacleShortcutRecorder *recorder, NSEventMo
   return [recorder performKeyEquivalent:escape];
 }
 
+enum {
+  RecorderWidth = 140, RecorderHeight = 21, CanvasPadding = 24, CanvasScale = 2,
+  CanvasWidth = (RecorderWidth + 2 * CanvasPadding) * CanvasScale,
+  CanvasHeight = (RecorderHeight + 2 * CanvasPadding) * CanvasScale
+};
+
+static NSData *PaintRecorderCanvas(void (^paint)(void))
+{
+  NSMutableData *pixels = [NSMutableData dataWithLength:CanvasWidth * CanvasHeight * sizeof(uint64_t)];
+  CGColorSpaceRef colorSpace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGContextRef bitmap = CGBitmapContextCreate(pixels.mutableBytes, CanvasWidth, CanvasHeight, 16,
+      CanvasWidth * sizeof(uint64_t), colorSpace, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder16Host);
+  CGColorSpaceRelease(colorSpace);
+  if (!bitmap) {
+    [NSException raise:NSInternalInconsistencyException format:@"Could not allocate the recorder bitmap"];
+  }
+  [NSGraphicsContext saveGraphicsState];
+  @try {
+    CGContextScaleCTM(bitmap, CanvasScale, CanvasScale);
+    CGContextTranslateCTM(bitmap, CanvasPadding, CanvasPadding);
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:bitmap flipped:NO];
+    paint();
+    CGContextFlush(bitmap);
+  } @finally {
+    [NSGraphicsContext restoreGraphicsState];
+    CGContextRelease(bitmap);
+  }
+  return pixels;
+}
+
+static NSData *RenderRecorder(SpectacleShortcutRecorder *recorder, NSRect dirtyRect)
+{
+  return PaintRecorderCanvas(^{ [recorder drawRect:dirtyRect]; });
+}
+
+static NSUInteger ChangedRecorderPixels(NSData *image, NSData *reference, NSRect region, BOOL inside)
+{
+  const uint64_t *actual = image.bytes;
+  const uint64_t *expected = reference.bytes;
+  NSUInteger changed = 0;
+  for (NSInteger row = 0; row < CanvasHeight; row++) {
+    CGFloat localY = (CanvasHeight - row - 0.5) / CanvasScale - CanvasPadding;
+    for (NSInteger column = 0; column < CanvasWidth; column++) {
+      NSPoint center = NSMakePoint((column + 0.5) / CanvasScale - CanvasPadding, localY);
+      NSUInteger index = row * CanvasWidth + column;
+      if (NSPointInRect(center, region) == inside && actual[index] != (expected ? expected[index] : 0)) {
+        changed++;
+      }
+    }
+  }
+  return changed;
+}
+
+static void TestRecorderDrawing(void)
+{
+  describe(@"Shortcut recorder pixels", ^{
+    SpectacleShortcutRecorder *recorder = [[SpectacleShortcutRecorder alloc]
+        initWithFrame:NSMakeRect(0, 0, RecorderWidth, RecorderHeight)];
+    NSRect bounds = recorder.bounds;
+    recorder.shortcut = [[SpectacleShortcut alloc] initWithShortcutName:@"MoveToLeftHalf" shortcutKeyBinding:@"alt+cmd+left"];
+    NSData *full = RenderRecorder(recorder, bounds);
+
+    it(@"paints the straight edges in AppKit light gray", ^{
+      NSData *swatch = PaintRecorderCanvas(^{
+        [NSColor.lightGrayColor setFill];
+        NSRectFill(bounds);
+      });
+      Check(ChangedRecorderPixels(full, swatch, NSMakeRect(20, 0, 100, 1), YES) == 0, @"bottom border changed color");
+      Check(ChangedRecorderPixels(full, swatch, NSMakeRect(20, RecorderHeight - 1, 100, 1), YES) == 0, @"top border changed color");
+    });
+    it(@"draws the background and a centered, binding-specific label", ^{
+      Check([recorder.shortcut.displayString isEqual:@"⌥⌘←"], @"unexpected shortcut label");
+      NSRect background = NSMakeRect(20, 4, 10, 12);
+      Check(ChangedRecorderPixels(full, nil, background, YES) == 10 * 12 * CanvasScale * CanvasScale,
+            @"reference is missing the control background");
+      SpectacleShortcut *original = recorder.shortcut;
+      recorder.shortcut = [[SpectacleShortcut alloc] initWithShortcutName:@"MoveToCenter" shortcutKeyBinding:@"shift+f12"];
+      NSData *other = RenderRecorder(recorder, bounds);
+      recorder.shortcut = original;
+      NSRect label = NSMakeRect(40, 0, 60, RecorderHeight);
+      Check(ChangedRecorderPixels(full, other, label, YES) > 0, @"changing the binding left the label pixels identical");
+      Check(ChangedRecorderPixels(full, other, label, NO) == 0, @"changing the binding moved pixels outside the label");
+    });
+
+    it(@"contains an oversized repaint and preserves the entire control", ^{
+      NSData *image = RenderRecorder(recorder, NSMakeRect(-20, -12, 181, 51));
+      NSUInteger overflow = ChangedRecorderPixels(image, nil, bounds, NO);
+      NSUInteger changed = ChangedRecorderPixels(image, full, bounds, YES);
+      Check(overflow == 0, [NSString stringWithFormat:@"%lu pixels painted outside bounds", overflow]);
+      Check(changed == 0, [NSString stringWithFormat:@"%lu control pixels differ from a full repaint", changed]);
+    });
+
+    for (NSValue *rect in @[[NSValue valueWithRect:NSMakeRect(61, 4, 31, 12)],
+                            [NSValue valueWithRect:NSMakeRect(117, 2, 18, 16)]]) {
+      NSRect damage = rect.rectValue;
+      it([@"partial repaint of " stringByAppendingString:NSStringFromRect(damage)], ^{
+        NSData *image = RenderRecorder(recorder, damage);
+        NSUInteger changed = ChangedRecorderPixels(image, full, damage, YES);
+        NSUInteger outside = ChangedRecorderPixels(image, nil, damage, NO);
+        Check(changed == 0, [NSString stringWithFormat:@"%lu damaged pixels differ from a full repaint", changed]);
+        Check(outside == 0, [NSString stringWithFormat:@"%lu pixels changed outside the damage", outside]);
+      });
+    }
+  });
+}
+
 static void TestModifiers(void)
 {
   describe(@"Shortcut modifiers", ^{
@@ -315,6 +421,7 @@ int main(void)
   @autoreleasepool {
     TestLayouts();
     TestModifiers();
+    TestRecorderDrawing();
     TestArchives();
     printf("arm64: %lu cases, %lu assertions (%lu rectangles), %lu failures\n",
            examples, assertions, rectangles, failures);

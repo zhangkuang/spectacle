@@ -70,6 +70,7 @@
   self.loginItemEnabled.state = [SpectacleLoginItemHelper isLoginItemEnabled] ? NSControlStateValueOn : NSControlStateValueOff;
   [self.statusItemEnabled selectItemWithTag:isStatusItemEnabled ? 0 : 1];
   self.window.title = [@"Spectacle " stringByAppendingString:SpectacleUtilities.applicationVersion];
+  self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
   self.footerView.wantsLayer = YES;
 }
 
