@@ -162,8 +162,6 @@ static void TestModifiers(void)
   });
 }
 
-// Only replace the preference backing store. The public production storage methods
-// still encode, decode, resolve old class names, and reattach their action blocks.
 @interface SmokeDefaults : NSUserDefaults
 @property (nonatomic, strong) NSMutableDictionary *values;
 @end
@@ -173,11 +171,9 @@ static void TestModifiers(void)
 - (void)setObject:(id)value forKey:(NSString *)key { self.values[key] = value; }
 @end
 
-// Unmodified keyed archive bytes from each revision's shipped Defaults.plist.
 static NSDictionary<NSString *, NSString *> *HistoricalArchives(void)
 {
   return @{
-    // 1aff35dbfb, SpectacleHotKey
     @"MoveToLeftHalf":
         @"YnBsaXN0MDDUAQIDBAUGGRpYJHZlcnNpb25YJG9iamVjdHNZJGFyY2hpdmVyVCR0"
          "b3ASAAGGoKQHCBESVSRudWxs1AkKCwwNDg8QViRjbGFzc1ltb2RpZmllcnNXa2V5"
@@ -187,7 +183,6 @@ static NSDictionary<NSString *, NSString *> *HistoricalArchives(void)
          "UlxkaWtucHKBhpGarK/Bytzf5AAAAAAA"
          "AAEBAAAAAAAAAB0AAAAAAAAAAAAAAAAA"
          "AADm",
-    // 500dcf74a8, ZeroKitHotKey
     @"MoveToRightHalf":
         @"YnBsaXN0MDDUAQIDBAUGGRpYJHZlcnNpb25YJG9iamVjdHNZJGFyY2hpdmVyVCR0"
          "b3ASAAGGoKQHCBESVSRudWxs1AkKCwwNDg8QViRjbGFzc1ltb2RpZmllcnNXa2V5"
@@ -195,7 +190,6 @@ static NSDictionary<NSString *, NSString *> *HistoricalArchives(void)
          "bmFtZVgkY2xhc3Nlc11aZXJvS2l0SG90S2V5ohcYXVplcm9LaXRIb3RLZXlYTlNP"
          "YmplY3RfEA9OU0tleWVkQXJjaGl2ZXLRGxxUcm9vdIABCBEaIy0yNzxCS1JcZGlr"
          "bnByhImUnauuvMXX2t8AAAAAAAABAQAAAAAAAAAdAAAAAAAAAAAAAAAAAAAA4Q==",
-    // 69b2c0bae9, ZKHotKey
     @"MakeLarger":
         @"YnBsaXN0MDDUAQIDBAUGGRpYJHZlcnNpb25YJG9iamVjdHNZJGFyY2hpdmVyVCR0"
          "b3ASAAGGoKQHCBESVSRudWxs1AkKCwwNDg8QViRjbGFzc1ltb2RpZmllcnNXa2V5"
@@ -204,6 +198,18 @@ static NSDictionary<NSString *, NSString *> *HistoricalArchives(void)
          "Y2hpdmVy0RscVHJvb3SAAQgRGiMtMjc8QktSXGRpa25wcn2CjZafoqu0xsnOAAAA"
          "AAAAAQEAAAAAAAAAHQAAAAAAAAAAAAAAAAAAANA="
   };
+}
+
+static NSData *LegacyLeftHalfVariant(NSData *original, void (^edit)(NSMutableDictionary *, NSMutableArray *))
+{
+  NSDictionary *archive = [NSPropertyListSerialization propertyListWithData:original
+      options:NSPropertyListMutableContainers format:NULL error:NULL];
+  NSMutableArray *objects = archive[@"$objects"];
+  edit(objects[1], objects);
+  NSData *variant = [NSPropertyListSerialization dataWithPropertyList:archive format:NSPropertyListBinaryFormat_v1_0
+                                                              options:0 error:NULL];
+  Check(variant.length > 0 && ![variant isEqualToData:original], @"could not build the historical archive variant");
+  return variant;
 }
 
 static void TestArchives(void)
@@ -261,6 +267,41 @@ static void TestArchives(void)
         defaults.values[@"MakeSmaller"] = [NSKeyedArchiver archivedDataWithRootObject:@"wrong root class"
                                                                  requiringSecureCoding:YES error:NULL];
         Check([storage loadShortcutsWithAction:nil].count == expected.count, @"wrong-class entry accepted");
+      });
+      NSData *originalLeftHalf = defaults.values[@"MoveToLeftHalf"];
+      for (id invalidName in @[NSNull.null, @"", @42]) {
+        it([NSString stringWithFormat:@"rejects a missing, empty or numeric legacy name (%@)", invalidName], ^{
+          NSData *variant = LegacyLeftHalfVariant(originalLeftHalf, ^(NSMutableDictionary *root, NSMutableArray *objects) {
+            if (invalidName == NSNull.null) {
+              [root removeObjectForKey:@"name"];
+            } else {
+              objects[2] = invalidName;
+            }
+          });
+          defaults.values[@"MakeSmaller"] = variant;
+          SpectacleShortcut *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:SpectacleShortcut.class
+                                                                         fromData:variant error:NULL];
+          Check(decoded == nil, @"invalid name survived decoding");
+          NSArray *valid = [storage loadShortcutsWithAction:nil];
+          Check(valid.count == byName.count &&
+                [[NSSet setWithArray:[valid valueForKey:@"shortcutName"]] isEqual:[NSSet setWithArray:byName.allKeys]],
+                @"an invalid name changed the surviving shortcuts");
+        });
+      }
+      it(@"preserves a customized historical binding with Cocoa modifiers", ^{
+        defaults.values[@"MoveToLeftHalf"] = LegacyLeftHalfVariant(originalLeftHalf,
+            ^(NSMutableDictionary *root, NSMutableArray *objects) {
+              root[@"keyCode"] = @(kVK_RightArrow);
+              root[@"modifiers"] = @(NSEventModifierFlagShift | NSEventModifierFlagControl);
+            });
+        NSArray *valid = [storage loadShortcutsWithAction:nil];
+        NSArray *matches = [valid filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"shortcutName == %@", @"MoveToLeftHalf"]];
+        SpectacleShortcut *custom = matches.firstObject;
+        Check(matches.count == 1, @"lost or duplicated historical shortcut");
+        Check(custom.shortcutKeyCode == kVK_RightArrow && custom.shortcutModifiers == (controlKey | shiftKey),
+              @"lost custom key or modifier representation");
+        Check([custom.shortcutKeyBinding isEqual:@"ctrl+shift+right"] && [custom.windowAction isEqual:kSpectacleWindowActionLeftHalf],
+              @"custom key no longer activates the original action");
       });
     });
   } @finally {

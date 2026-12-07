@@ -1,10 +1,10 @@
-# Spectacle for Apple Silicon
+# Spectacle 2.0 for Apple Silicon
 
 这是 Spectacle 的本地 arm64 移植，适用于 **macOS 11 及以上的 Apple Silicon Mac**。用键盘就能把当前窗口移到半屏、居中、最大化或移到另一台显示器。上游项目已停止维护，本移植已移除 Sparkle，原自动更新源已禁用。
 
 ## 下载与使用
 
-Release 版采用 **ad hoc（临时）签名，未经 Apple 公证**。可从 [发布页](https://github.com/zhangkuang/spectacle/releases) 下载 `Spectacle-arm64.zip`，也可从 [Actions 构建记录](https://github.com/zhangkuang/spectacle/actions/workflows/build-arm64.yml) 中成功运行的 **Artifacts** 下载。
+Release 版采用 **ad hoc（临时）签名，未经 Apple 公证**。可直接[下载 Spectacle 2.0](https://github.com/zhangkuang/spectacle/releases/download/v2.0/Spectacle-2.0-arm64.zip)，也可在 [Actions 构建记录](https://github.com/zhangkuang/spectacle/actions/workflows/build-arm64.yml) 中下载对应提交的构建产物。
 
 如果旧版 Spectacle 正在运行，先从菜单栏退出。解压 ZIP，将新版 `Spectacle.app` 拖入「应用程序」，再从那里启动。打开「系统设置 → 隐私与安全性 → 辅助功能」，为 Spectacle 授权。macOS 11、12 的入口是「系统偏好设置 → 安全性与隐私 → 隐私 → 辅助功能」。
 
@@ -22,7 +22,9 @@ bash scripts/test-arm64.sh
 CI 使用 macOS 15。本机安装了多个 Xcode 时，可用 `DEVELOPER_DIR` 选择版本。所选 macOS SDK 必须支持部署到 11.0。构建脚本通过 Xcode 从源码编译应用、两个 XIB 和图标，检查编译资源、签名和主程序的 arm64 架构，再用 `ditto` 打包。产物位于以下路径。
 
 - `build/Release/Spectacle.app`
-- `build/Release/Spectacle-arm64.zip`
+- `build/Release/Spectacle-2.0-arm64.zip`
+
+原生测试复用了上游窗口布局用例。快捷键迁移测试的归档样本来自 `1aff35dbfb`、`500dcf74a8` 和 `69b2c0bae9` 三个历史提交中的 `Defaults.plist`。
 
 ## Keyboard Shortcuts
 

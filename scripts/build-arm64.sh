@@ -30,7 +30,8 @@ if [[ "$archs" != arm64 ]]; then
   exit 1
 fi
 
-zip_name=Spectacle-arm64.zip
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+zip_name="Spectacle-$version-arm64.zip"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$stage/$zip_name"
 if [[ -e "$release/Spectacle.app" ]]; then
   mv "$release/Spectacle.app" "$stage/previous.app"

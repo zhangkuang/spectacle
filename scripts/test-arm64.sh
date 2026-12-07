@@ -28,8 +28,6 @@ cat > "$app/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 
-# Keep each upstream calculation and expected rectangle together. Only translate
-# the test framework syntax; unsupported assertions must fail compilation.
 for spec in "$root"/SpectacleSpecs/Sources/*WindowCalculationSpec.m; do
   printf '#line 1 "%s"\n' "$(basename "$spec")"
   sed -E \
