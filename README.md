@@ -19,12 +19,18 @@ bash scripts/build-arm64.sh
 bash scripts/test-arm64.sh
 ```
 
-CI 使用 macOS 15。本机安装了多个 Xcode 时，可用 `DEVELOPER_DIR` 选择版本。所选 macOS SDK 必须支持部署到 11.0。构建脚本通过 Xcode 从源码编译应用、两个 XIB 和图标，检查编译资源、签名和主程序的 arm64 架构，再用 `ditto` 打包。产物位于以下路径。
+CI 使用 macOS 15。本机安装了多个 Xcode 时，可用 `DEVELOPER_DIR` 选择版本。所选 macOS SDK 必须支持部署到 11.0。构建脚本通过 Xcode 从源码编译应用、两个 XIB 和图标，检查资源、签名和 arm64 架构，并核对主程序与 `Info.plist` 声明的最低系统版本，再用 `ditto` 打包。产物位于以下路径。
 
 - `build/Release/Spectacle.app`
 - `build/Release/Spectacle-2.0-arm64.zip`
 
 原生测试复用了上游窗口布局用例。快捷键迁移测试的归档样本来自 `1aff35dbfb`、`500dcf74a8` 和 `69b2c0bae9` 三个历史提交中的 `Defaults.plist`。
+
+## GitHub Actions
+
+向 `master` 或 `arm64` 推送提交、发起或更新拉取请求，或在 Actions 页面手动运行工作流，都会触发构建和测试。成功后可以下载该次运行生成的 arm64 ZIP。
+
+发布新版本时，先更新应用的 `CFBundleShortVersionString`，再为对应提交推送同版本标签。例如应用版本 `2.0` 对应 `v2.0`。工作流会核对标签和应用版本，在测试通过后把同一份 ZIP 发布到 GitHub Releases。
 
 ## Keyboard Shortcuts
 

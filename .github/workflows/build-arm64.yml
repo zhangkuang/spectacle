@@ -3,6 +3,8 @@ name: Build Spectacle arm64
 on:
   push:
     branches: [arm64, master]
+    tags: ['v*']
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -10,7 +12,12 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: macos-15
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      zip_name: ${{ steps.package.outputs.zip_name }}
+      sha256: ${{ steps.package.outputs.sha256 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
@@ -21,9 +28,69 @@ jobs:
         run: bash scripts/build-arm64.sh
       - name: Run arm64 tests
         run: bash scripts/test-arm64.sh
+      - name: Check the bundle version and hash the ZIP
+        id: package
+        shell: bash
+        working-directory: build/Release
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Spectacle.app/Contents/Info.plist)
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match bundle version v$version" >&2
+            exit 1
+          fi
+          zip_name="Spectacle-$version-arm64.zip"
+          digest=$(shasum -a 256 "$zip_name")
+          printf 'zip_name=%s\nsha256=%s\n' "$zip_name" "${digest%% *}" >> "$GITHUB_OUTPUT"
       - name: Upload versioned arm64 ZIP
+        id: upload
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          path: build/Release/Spectacle-*-arm64.zip
+          path: build/Release/${{ steps.package.outputs.zip_name }}
           archive: false
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+      ZIP_NAME: ${{ needs.build.outputs.zip_name }}
+      SHA256: ${{ needs.build.outputs.sha256 }}
+    steps:
+      - name: Verify the original ZIP and publish it
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > "$ZIP_NAME"
+          printf '%s  %s\n' "$SHA256" "$ZIP_NAME" | sha256sum --check --strict -
+
+          release=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -c --arg tag "$GITHUB_REF_NAME" '.[] | select(.tag_name == $tag)')
+          if [[ -z "$release" ]]; then
+            gh release create "$GITHUB_REF_NAME" "$ZIP_NAME" --verify-tag \
+              --title "Spectacle ${GITHUB_REF_NAME#v}" \
+              --notes "适用于 macOS 11 及以上的 Apple Silicon Mac。应用采用 ad hoc 签名，未经 Apple 公证。"
+            exit 0
+          fi
+
+          if jq -e --arg name "$ZIP_NAME" 'any(.assets[]; .name == $name)' <<< "$release" > /dev/null; then
+            gh release download "$GITHUB_REF_NAME" --pattern "$ZIP_NAME" --output existing-release.zip
+            if ! cmp -s "$ZIP_NAME" existing-release.zip; then
+              echo "Release already contains a different $ZIP_NAME" >&2
+              exit 1
+            fi
+          else
+            gh release upload "$GITHUB_REF_NAME" "$ZIP_NAME"
+          fi
+          if jq -e '.draft' <<< "$release" > /dev/null; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false
+          fi
