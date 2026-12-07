@@ -53,16 +53,14 @@ static EventHotKeyID currentShortcutID = {
     NSLog(@"Unable to update shortcut %@ as it does not exists.", shortcutName);
     return;
   }
-  if (_areShorcutsEnabled && [self unregisterEventHotKey:shortcutHolder]) {
+  if (_areShorcutsEnabled && ![self unregisterEventHotKey:shortcutHolder]) {
     NSLog(@"Unable to unregister event hot key for shortcut: %@", shortcutName);
     return;
   }
-  SpectacleShortcutHolder *registeredShortcutHolder = _areShorcutsEnabled ? [self registerEventHotKey:shortcutHolder] : shortcutHolder;
-  _registeredShortcutsByName[shortcutName] = [registeredShortcutHolder
-                                              copyWithShortcut:
-                                              [shortcut
-                                               copyWithShortcutAction:
-                                               shortcut.shortcutAction ?: shortcutHolder.shortcut.shortcutAction]];
+  SpectacleShortcutAction action = shortcut.shortcutAction ?: shortcutHolder.shortcut.shortcutAction;
+  SpectacleShortcutHolder *updatedHolder = [[SpectacleShortcutHolder alloc] initWithShortcutID:shortcutHolder.shortcutID
+                                                                                      shortcut:[shortcut copyWithShortcutAction:action]];
+  _registeredShortcutsByName[shortcutName] = _areShorcutsEnabled ? [self registerEventHotKey:updatedHolder] : updatedHolder;
   [self storeShortcuts];
 }
 

@@ -1,79 +1,81 @@
 #import "SpectacleLoginItemHelper.h"
 
+#import <CoreServices/CoreServices.h>
+#import <ServiceManagement/ServiceManagement.h>
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+static OSStatus legacyLoginItem(NSNumber *enabled, BOOL *registered)
+{
+  LSSharedFileListRef list = LSSharedFileListCreate(NULL, kLSSharedFileListSessionLoginItems, NULL);
+  if (!list) {
+    return paramErr;
+  }
+  NSURL *bundleURL = [NSBundle.mainBundle.bundleURL URLByStandardizingPath];
+  NSArray *items = CFBridgingRelease(LSSharedFileListCopySnapshot(list, NULL));
+  OSStatus status = noErr;
+  BOOL found = NO;
+  for (id item in items) {
+    LSSharedFileListItemRef loginItem = (__bridge LSSharedFileListItemRef)item;
+    NSURL *url = CFBridgingRelease(LSSharedFileListItemCopyResolvedURL(loginItem, 0, NULL));
+    if ([[url URLByStandardizingPath] isEqual:bundleURL]) {
+      found = YES;
+      if (enabled && !enabled.boolValue) {
+        status = LSSharedFileListItemRemove(list, loginItem);
+      }
+      break;
+    }
+  }
+  if (enabled.boolValue && !found) {
+    LSSharedFileListItemRef item = LSSharedFileListInsertItemURL(list, kLSSharedFileListItemLast,
+                                                                 NULL, NULL, (__bridge CFURLRef)bundleURL, NULL, NULL);
+    if (item) {
+      CFRelease(item);
+    } else {
+      status = paramErr;
+    }
+  }
+  if (registered) {
+    *registered = found;
+  }
+  CFRelease(list);
+  return status;
+}
+
+#pragma clang diagnostic pop
+
 @implementation SpectacleLoginItemHelper
 
-+ (BOOL)isLoginItemEnabledForBundle:(NSBundle *)bundle
++ (BOOL)isLoginItemEnabled
 {
-  LSSharedFileListRef sharedFileList = LSSharedFileListCreate(NULL, kLSSharedFileListSessionLoginItems, NULL);
-  NSString *applicationPath = bundle.bundlePath;
-  BOOL result = NO;
-  if (sharedFileList) {
-    UInt32 seedValue;
-    NSArray *sharedFileListArray = CFBridgingRelease(LSSharedFileListCopySnapshot(sharedFileList, &seedValue));
-    for (id sharedFile in sharedFileListArray) {
-      LSSharedFileListItemRef sharedFileListItem = (__bridge LSSharedFileListItemRef)sharedFile;
-      CFURLRef applicationPathURL = NULL;
-      LSSharedFileListItemResolve(sharedFileListItem, 0, (CFURLRef *)&applicationPathURL, NULL);
-      if (applicationPathURL != NULL) {
-        NSString *resolvedApplicationPath = [(__bridge NSURL *)applicationPathURL path];
-        CFRelease(applicationPathURL);
-        if ([resolvedApplicationPath compare:applicationPath] == NSOrderedSame) {
-          result = YES;
-          break;
-        }
-      }
-    }
-    CFRelease(sharedFileList);
-  } else {
-    NSLog(@"Unable to create the shared file list.");
+  if (@available(macOS 13.0, *)) {
+    SMAppServiceStatus status = SMAppService.mainAppService.status;
+    return status == SMAppServiceStatusEnabled || status == SMAppServiceStatusRequiresApproval;
   }
-  return result;
+  BOOL registered = NO;
+  legacyLoginItem(nil, &registered);
+  return registered;
 }
 
-+ (void)enableLoginItemForBundle:(NSBundle *)bundle
++ (BOOL)setLoginItemEnabled:(BOOL)enabled error:(NSError **)error
 {
-  LSSharedFileListRef sharedFileList = LSSharedFileListCreate(NULL, kLSSharedFileListSessionLoginItems, NULL);
-  NSString *applicationPath = bundle.bundlePath;
-  NSURL *applicationPathURL = [NSURL fileURLWithPath:applicationPath];
-  if (sharedFileList) {
-    LSSharedFileListItemRef sharedFileListItem = LSSharedFileListInsertItemURL(sharedFileList,
-                                                                               kLSSharedFileListItemLast,
-                                                                               NULL,
-                                                                               NULL,
-                                                                               (__bridge CFURLRef)applicationPathURL,
-                                                                               NULL,
-                                                                               NULL);
-    if (sharedFileListItem) {
-      CFRelease(sharedFileListItem);
+  if (@available(macOS 13.0, *)) {
+    SMAppService *service = SMAppService.mainAppService;
+    if (!enabled) {
+      return [service unregisterAndReturnError:error];
     }
-    CFRelease(sharedFileList);
-  } else {
-    NSLog(@"Unable to create the shared file list.");
-  }
-}
-
-+ (void)disableLoginItemForBundle:(NSBundle *)bundle
-{
-  LSSharedFileListRef sharedFileList = LSSharedFileListCreate(NULL, kLSSharedFileListSessionLoginItems, NULL);
-  NSString *applicationPath = bundle.bundlePath;
-  if (sharedFileList) {
-    UInt32 seedValue;
-    NSArray *sharedFileListArray = CFBridgingRelease(LSSharedFileListCopySnapshot(sharedFileList, &seedValue));
-    for (id sharedFile in sharedFileListArray) {
-      LSSharedFileListItemRef sharedFileListItem = (__bridge LSSharedFileListItemRef)sharedFile;
-      CFURLRef applicationPathURL;
-      if (LSSharedFileListItemResolve(sharedFileListItem, 0, &applicationPathURL, NULL) == noErr) {
-        NSString *resolvedApplicationPath = [(__bridge NSURL *)applicationPathURL path];
-        if ([resolvedApplicationPath compare:applicationPath] == NSOrderedSame) {
-          LSSharedFileListItemRemove(sharedFileList, sharedFileListItem);
-        }
-        CFRelease(applicationPathURL);
-      }
+    BOOL registered = [service registerAndReturnError:error];
+    if (service.status == SMAppServiceStatusRequiresApproval) {
+      [SMAppService openSystemSettingsLoginItems];
     }
-    CFRelease(sharedFileList);
-  } else {
-    NSLog(@"Unable to create the shared file list.");
+    return registered;
   }
+  OSStatus status = legacyLoginItem(@(enabled), NULL);
+  if (status != noErr && error) {
+    *error = [NSError errorWithDomain:NSOSStatusErrorDomain code:status userInfo:nil];
+  }
+  return status == noErr;
 }
 
 @end

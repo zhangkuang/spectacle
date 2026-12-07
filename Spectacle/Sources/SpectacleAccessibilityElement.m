@@ -41,49 +41,48 @@
   return frontmostWindowElement;
 }
 
+- (CFTypeRef)copyAttribute:(CFStringRef)attribute ofType:(CFTypeID)type
+{
+  if (!_underlyingElement) {
+    return NULL;
+  }
+  CFTypeRef value = NULL;
+  AXError result = AXUIElementCopyAttributeValue(_underlyingElement, attribute, &value);
+  if (result == kAXErrorSuccess && value && CFGetTypeID(value) == type) {
+    return value;
+  }
+  if (value) {
+    CFRelease(value);
+  }
+  NSLog(@"Unable to read the expected value for attribute %@ (AX error %d).", attribute, result);
+  return NULL;
+}
+
 - (SpectacleAccessibilityElement *)elementWithAttribute:(CFStringRef)attribute
 {
-  SpectacleAccessibilityElement *newElement = nil;
-  AXUIElementRef underlyingElement;
-  AXError result = AXUIElementCopyAttributeValue(_underlyingElement, attribute, (CFTypeRef *)&underlyingElement);
-  if (result == kAXErrorSuccess) {
-    newElement = [SpectacleAccessibilityElement new];
-    newElement.underlyingElement = underlyingElement;
-    CFRelease(underlyingElement);
-  } else {
-    NSLog(@"Unable to obtain the accessibility element with the specified attribute: %@ (error code %d)", attribute, result);
+  AXUIElementRef underlyingElement = [self copyAttribute:attribute ofType:AXUIElementGetTypeID()];
+  if (!underlyingElement) {
+    return nil;
   }
+  SpectacleAccessibilityElement *newElement = [SpectacleAccessibilityElement new];
+  newElement.underlyingElement = underlyingElement;
+  CFRelease(underlyingElement);
   return newElement;
 }
 
 - (NSString *)stringValueOfAttribute:(CFStringRef)attribute
 {
-  if (CFGetTypeID(_underlyingElement) == AXUIElementGetTypeID()) {
-    CFTypeRef value;
-    AXError result;
-    result = AXUIElementCopyAttributeValue(_underlyingElement, attribute, &value);
-    if (result == kAXErrorSuccess) {
-      return CFBridgingRelease(value);
-    } else {
-      NSLog(@"There was a problem getting the string value of the specified attribute: %@ (error code %d)", attribute, result);
-    }
-  }
-  return nil;
+  return CFBridgingRelease([self copyAttribute:attribute ofType:CFStringGetTypeID()]);
 }
 
 - (AXValueRef)valueOfAttribute:(CFStringRef)attribute type:(AXValueType)type
 {
-  if (CFGetTypeID(_underlyingElement) == AXUIElementGetTypeID()) {
-    CFTypeRef value;
-    AXError result;
-    result = AXUIElementCopyAttributeValue(_underlyingElement, attribute, (CFTypeRef *)&value);
-    if ((result == kAXErrorSuccess) && (AXValueGetType(value) == type)) {
-      return value;
-    } else {
-      NSLog(@"There was a problem getting the value of the specified attribute: %@ (error code %d)", attribute, result);
-    }
+  AXValueRef value = [self copyAttribute:attribute ofType:AXValueGetTypeID()];
+  if (value && AXValueGetType(value) != type) {
+    CFRelease(value);
+    return NULL;
   }
-  return NULL;
+  return value;
 }
 
 - (void)setValue:(AXValueRef)value forAttribute:(CFStringRef)attribute
@@ -97,16 +96,20 @@
 - (CGRect)rectOfElement
 {
   CGRect result = CGRectNull;
-  CFTypeRef positionValue = [self valueOfAttribute:kAXPositionAttribute type:kAXValueCGPointType];
-  CFTypeRef sizeValue = [self valueOfAttribute:kAXSizeAttribute type:kAXValueCGSizeType];
+  AXValueRef positionValue = [self valueOfAttribute:kAXPositionAttribute type:kAXValueCGPointType];
+  if (!positionValue) {
+    return CGRectNull;
+  }
+  AXValueRef sizeValue = [self valueOfAttribute:kAXSizeAttribute type:kAXValueCGSizeType];
   CGPoint position;
   CGSize size;
-  AXValueGetValue(positionValue, kAXValueCGPointType, (void *)&position);
-  AXValueGetValue(sizeValue, kAXValueCGSizeType, (void *)&size);
-  if ((positionValue != NULL) && (sizeValue != NULL)) {
-    CFRelease(positionValue);
-    CFRelease(sizeValue);
+  if (sizeValue && AXValueGetValue(positionValue, kAXValueCGPointType, &position)
+      && AXValueGetValue(sizeValue, kAXValueCGSizeType, &size)) {
     result = CGRectMake(position.x, position.y, size.width, size.height);
+  }
+  CFRelease(positionValue);
+  if (sizeValue) {
+    CFRelease(sizeValue);
   }
   return result;
 }

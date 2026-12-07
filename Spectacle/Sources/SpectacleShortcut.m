@@ -55,9 +55,18 @@
                                           shortcutAction:shortcutAction];
 }
 
++ (BOOL)supportsSecureCoding
+{
+  return YES;
+}
+
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-  return [self initWithShortcutName:[coder decodeObjectForKey:@"name"]
+  NSString *name = [coder decodeObjectOfClass:NSString.class forKey:@"name"];
+  if (![name isKindOfClass:NSString.class] || name.length == 0) {
+    return nil;
+  }
+  return [self initWithShortcutName:name
                     shortcutKeyCode:[coder decodeIntegerForKey:@"keyCode"]
                   shortcutModifiers:[coder decodeIntegerForKey:@"modifiers"]];
 }
@@ -169,10 +178,8 @@
 
 + (BOOL)validCocoaModifiers:(NSUInteger)modifiers
 {
-  return ((modifiers & NSAlternateKeyMask)
-          || (modifiers & NSCommandKeyMask)
-          || (modifiers & NSControlKeyMask)
-          || (modifiers & NSShiftKeyMask));
+  return (modifiers & (NSEventModifierFlagOption | NSEventModifierFlagCommand |
+                       NSEventModifierFlagControl | NSEventModifierFlagShift)) != 0;
 }
 
 @end

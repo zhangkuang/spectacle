@@ -37,7 +37,6 @@
 - (void)windowDidLoad
 {
   NSNotificationCenter *notificationCenter = [NSNotificationCenter defaultCenter];
-  NSInteger loginItemEnabledState = NSOffState;
   BOOL isStatusItemEnabled = [NSUserDefaults.standardUserDefaults boolForKey:@"StatusItemEnabled"];
   _shortcutRecorders = @{
                          @"MoveToCenter": _moveToCenterShortcutRecorder,
@@ -68,10 +67,7 @@
                          selector:@selector(loadRegisteredShortcuts)
                              name:@"SpectacleRestoreDefaultShortcutsNotification"
                            object:nil];
-  if ([SpectacleLoginItemHelper isLoginItemEnabledForBundle:NSBundle.mainBundle]) {
-    loginItemEnabledState = NSOnState;
-  }
-  self.loginItemEnabled.state = loginItemEnabledState;
+  self.loginItemEnabled.state = [SpectacleLoginItemHelper isLoginItemEnabled] ? NSControlStateValueOn : NSControlStateValueOff;
   [self.statusItemEnabled selectItemWithTag:isStatusItemEnabled ? 0 : 1];
   self.window.title = [@"Spectacle " stringByAppendingString:SpectacleUtilities.applicationVersion];
   self.footerView.wantsLayer = YES;
@@ -143,11 +139,12 @@ didClearExistingShortcut:(SpectacleShortcut *)shortcut
 
 - (IBAction)toggleLoginItem:(id)sender
 {
-  NSBundle *applicationBundle = NSBundle.mainBundle;
-  if (self.loginItemEnabled.state == NSOnState) {
-    [SpectacleLoginItemHelper enableLoginItemForBundle:applicationBundle];
-  } else {
-    [SpectacleLoginItemHelper disableLoginItemForBundle:applicationBundle];
+  NSError *error = nil;
+  if (![SpectacleLoginItemHelper setLoginItemEnabled:self.loginItemEnabled.state == NSControlStateValueOn error:&error]) {
+    self.loginItemEnabled.state = [SpectacleLoginItemHelper isLoginItemEnabled] ? NSControlStateValueOn : NSControlStateValueOff;
+    if (error) {
+      [self presentError:error];
+    }
   }
 }
 

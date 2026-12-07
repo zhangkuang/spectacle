@@ -1,20 +1,28 @@
-# Spectacle
+# Spectacle for Apple Silicon
 
-[![Build Status](https://travis-ci.org/eczarny/spectacle.svg?branch=master)](https://travis-ci.org/eczarny/spectacle)
+这是 Spectacle 的本地 arm64 移植，适用于 **macOS 11 及以上的 Apple Silicon Mac**。用键盘就能把当前窗口移到半屏、居中、最大化或移到另一台显示器。上游项目已停止维护，本移植已移除 Sparkle，原自动更新源已禁用。
 
-Easily organize windows without using a mouse.
+## 下载与使用
 
-## Important Note
+Release 版采用 **ad hoc（临时）签名，未经 Apple 公证**。可从 [发布页](https://github.com/zhangkuang/spectacle/releases) 下载 `Spectacle-arm64.zip`，也可从 [Actions 构建记录](https://github.com/zhangkuang/spectacle/actions/workflows/build-arm64.yml) 中成功运行的 **Artifacts** 下载。
 
-**This project is not being actively maintained.** Unfortunately, after almost a decade of on-and-off development I can no longer dedicate the time needed to be a responsible maintainer of this project. Spectacle will remain available for download but please use at your own risk. The source code will continue to be free and open to anyone, so feel free to make Spectacle your own.
+如果旧版 Spectacle 正在运行，先从菜单栏退出。解压 ZIP，将新版 `Spectacle.app` 拖入「应用程序」，再从那里启动。打开「系统设置 → 隐私与安全性 → 辅助功能」，为 Spectacle 授权。macOS 11、12 的入口是「系统偏好设置 → 安全性与隐私 → 隐私 → 辅助功能」。
 
-Thanks to all the folks that have made Spectacle the first app they install a new Mac!
+按 `⌥⌘←` 或 `⌥⌘→` 将当前窗口移到左半屏或右半屏，`⌥⌘F` 最大化，`⌥⌘C` 居中，`⌥⌘Z` 撤销。快捷键可在菜单栏的 Spectacle 偏好设置中修改。
 
-_Spectacle users have recommended [Rectangle](https://github.com/rxhanson/Rectangle) as an open source alternative._
+## 从源码构建
 
-## System requirements
+安装与 CI 一致的完整 Xcode 16.4，按 Apple 提示完成首次启动。在 Apple Silicon Mac 上，从仓库根目录运行以下命令即可构建 Release 并执行回归测试。
 
-Spectacle [0.8.6][1] is the last version to support Mac OS X 10.7; future releases will only support 10.9 or greater. Folks wishing to stay on 10.7 should download [0.8.6][1]. Those looking for a version of Spectacle that supports 10.6 can still download [0.7][2].
+```sh
+bash scripts/build-arm64.sh
+bash scripts/test-arm64.sh
+```
+
+CI 使用 macOS 15。本机安装了多个 Xcode 时，可用 `DEVELOPER_DIR` 选择版本。所选 macOS SDK 必须支持部署到 11.0。构建脚本通过 Xcode 从源码编译应用、两个 XIB 和图标，检查编译资源、签名和主程序的 arm64 架构，再用 `ditto` 打包。产物位于以下路径。
+
+- `build/Release/Spectacle.app`
+- `build/Release/Spectacle-arm64.zip`
 
 ## Keyboard Shortcuts
 
@@ -83,26 +91,11 @@ To work around the limitations imposed on Terminal windows Spectacle will first 
 
 Most applications built with the Cocoa frameworks can be readily manipulated via the _OS X Accessibility Protocol_; allowing Spectacle to interact with nearly every window it encounters. Unfortunately this is not always the case. Spectacle will be unable to manipulate the windows of applications that build their user interfaces in unexpected ways.
 
-## Building and running
-
-Spectacle uses [Carthage][5]. Before building Spectacle in Xcode run:
-
-    $ carthage bootstrap --platform Mac
-
-Once Carthage builds Spectacle's dependencies open the Xcode project:
-
-    $ open Spectacle.xcodeproj
-
-After Xcode finishes loading the workspace press &#8984;R to run Spectacle.
-
 # License
 
 Copyright (c) 2017 Eric Czarny.
 
 Spectacle should be accompanied by a LICENSE file containing the license relevant to this distribution.
 
-[1]: https://s3.amazonaws.com/spectacle/downloads/Spectacle+0.8.6.zip
-[2]: https://s3.amazonaws.com/spectacle/downloads/Spectacle+0.7.zip
 [3]: http://support.apple.com/kb/ht1343
 [4]: https://developer.apple.com/library/mac/documentation/Accessibility/Conceptual/AccessibilityMacOSX/OSXAXmodel.html
-[5]: https://github.com/Carthage/Carthage
